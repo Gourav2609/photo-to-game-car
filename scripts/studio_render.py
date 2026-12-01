@@ -8,6 +8,7 @@ Settings (environment):
   SAMPLES=256 WIDTH=1920       quality and size (16:9)
   DEVICE=GPU                   render on the graphics card (Metal / CUDA / OptiX); default CPU
   TURNTABLE=150                also render a full turn around the car in this many frames (turn_0001.png ...)
+  COAT=0                       leave the car's own paint finish alone (default: glossy clear coat on the body)
   HDRI=<path.hdr>              use another light picture; by default autoshop_01 (4K, ~25 MB) is downloaded
                                once from Poly Haven into out/cache/
 """
@@ -37,7 +38,24 @@ meshes = [o for o in sc.objects if o.type == "MESH"]
 pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
 lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
 hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-k = (hi.y - lo.y) / 5.6          # shot positions below were set up on a 5.6 m car; scale them to this one
+k = (hi.y - lo.y) / 5.6          # light positions below were set up on a 5.6 m car; scale them to this one
+centre = (lo + hi) / 2
+radius = (hi - lo).length / 2
+
+# glossy clear coat on the paint, matte rubber on the wheels
+for o in meshes:
+    for m in o.data.materials:
+        if not (m and m.use_nodes):
+            continue
+        bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        if o.name.startswith("wheel"):
+            bsdf.inputs["Roughness"].default_value = 0.8
+        elif os.environ.get("COAT", "1") == "1":
+            bsdf.inputs["Roughness"].default_value = 0.3
+            bsdf.inputs["Coat Weight"].default_value = 1.0
+            bsdf.inputs["Coat Roughness"].default_value = 0.04
 
 wd = bpy.data.worlds.new("w"); sc.world = wd; wd.use_nodes = True
 nt = wd.node_tree
@@ -90,12 +108,16 @@ cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.ob
 cam.data.dof.use_dof = True; cam.data.dof.aperture_fstop = 5.6
 
 
-def aim(loc, target, lens):
-    cam.location = Vector(loc) * k
+def aim(loc, target, lens, fill=1.0):
+    """Look from the direction of loc toward target, backed off until the whole car fits the frame."""
+    d = (Vector(loc) - Vector(target)).normalized()
     t = Vector(target) * k
+    half = math.atan(18 / lens)                       # half the horizontal view on a 36 mm sensor
+    dist = radius * fill / math.sin(half) * 1.08
+    cam.location = t + d * dist
     cam.rotation_euler = (t - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = lens
-    cam.data.dof.focus_distance = (t - cam.location).length
+    cam.data.dof.focus_distance = dist
 
 
 SHOTS = {
@@ -103,14 +125,17 @@ SHOTS = {
     "side": ((11.0, -0.2, 0.75), (0, -0.2, 0.45), 50),
     "rear34": ((-4.2, 5.8, 1.6), (0, 0.4, 0.5), 55),
     "front_low": ((0.9, -7.5, 0.35), (0, -1.0, 0.4), 70),
-    "wheel_close": ((2.2, -3.3, 0.55), (0.82, -1.77, 0.36), 75),
+    "wheel_close": ((2.2, -3.3, 0.55), (0.82, -1.77, 0.36), 75, 0.28),
     "top34": ((5.5, -5.0, 5.5), (0, 0, 0.3), 50),
 }
 OUT.mkdir(parents=True, exist_ok=True)
-for name, (loc, target, lens) in SHOTS.items():
+wfl = next((o for o in sc.objects if o.name.startswith("wheel_FL")), None)
+for name, (loc, target, lens, *fill) in SHOTS.items():
     if ONLY is not None and name not in ONLY:
         continue
-    aim(loc, target, lens)
+    if name == "wheel_close" and wfl is not None:
+        target = tuple(wfl.matrix_world.translation / k)
+    aim(loc, target, lens, *fill)
     sc.render.filepath = str(OUT / f"{name}.png")
     bpy.ops.render.render(write_still=True)
     print("SHOT", name, flush=True)
@@ -119,7 +144,7 @@ if TURN:
     r = math.hypot(4.6, 6.2)
     for i in range(TURN):
         ang = -math.atan2(6.2, 4.6) + 2 * math.pi * i / TURN
-        aim((r * math.cos(ang), r * math.sin(ang), 1.05), (0, -0.2, 0.42), 55)
+        aim((r * math.cos(ang), r * math.sin(ang), 1.05), (0, -0.2, 0.42), 55, 0.95)
         sc.render.filepath = str(OUT / f"turn_{i + 1:04d}.png")
         bpy.ops.render.render(write_still=True)
     print("TURNTABLE", TURN, "frames", flush=True)

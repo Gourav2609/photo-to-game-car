@@ -36,6 +36,8 @@ Tell the user which Tripo steps you will run and that they use credits; the conn
 
 Poll `tripo_get_model_task` until it succeeds, then take `model_ids[0]`. Separate parts matter: the wheels come out as their own pieces, which is how step 6 finds them.
 
+**No photo?** Start from a description instead: `tripo_text_to_model` with the same settings (`family: "hd"`, `model_version: "v3.1-20260211"`, `geometry_quality: "detailed"`, `generate_parts: true`, `segmentation_granularity: "detailed"`, `texture: false`) and a `prompt_text` that names the four separate wheels and says "no logos, no text". Then colour it in step 4 with `prompt_text` (paint, stripes, carbon parts) instead of the photo.
+
 ### 4. Colour (a textured twin of the same model)
 
 `tripo_texture_model` with `source_model_id` = the parts model, `image_key` = the same photo, `texture_quality: "detailed"`, `delight: true` (removes the photo's own lighting). Poll as before. The result has the same shape and position as the parts model, so its colours can be baked onto the light version.
