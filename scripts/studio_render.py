@@ -8,6 +8,7 @@ Settings (environment):
   SAMPLES=256 WIDTH=1920       quality and size (16:9)
   DEVICE=GPU                   render on the graphics card (Metal / CUDA / OptiX); default CPU
   TURNTABLE=150                also render a full turn around the car in this many frames (turn_0001.png ...)
+  EXPOSURE=-1.0                brightness in stops (0 = as lit; -1 keeps black tyres and floor dark)
   COAT=0                       leave the car's own paint finish alone (default: glossy clear coat on the body)
   HDRI=<path.hdr>              use another light picture; by default autoshop_01 (4K, ~25 MB) is downloaded
                                once from Poly Haven into out/cache/
@@ -52,6 +53,8 @@ for o in meshes:
             continue
         if o.name.startswith("wheel"):
             bsdf.inputs["Roughness"].default_value = 0.8
+            # rubber reflects far less than paint; at full strength the big studio lights make tyres look grey
+            bsdf.inputs["Specular IOR Level"].default_value = 0.15
         elif os.environ.get("COAT", "1") == "1":
             bsdf.inputs["Roughness"].default_value = 0.3
             bsdf.inputs["Coat Weight"].default_value = 1.0
@@ -104,6 +107,7 @@ else:
     sc.cycles.device = "CPU"
 sc.render.resolution_x, sc.render.resolution_y = WIDTH, int(WIDTH * 9 / 16)
 sc.view_settings.view_transform = "AgX"; sc.view_settings.look = "AgX - Medium High Contrast"
+sc.view_settings.exposure = float(os.environ.get("EXPOSURE", -1.0))
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
 cam.data.dof.use_dof = True; cam.data.dof.aperture_fstop = 5.6
 

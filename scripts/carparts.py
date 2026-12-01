@@ -120,7 +120,7 @@ def prepare(path, wheelbase=3.6, turn=None):
     m = Matrix.Scale(s, 4) @ Matrix.Translation((-mid_x, -mid_y, -ground))
     apply(m)
     return {
-        "parts": parts, "groups": groups, "used": used,
+        "parts": parts, "groups": groups, "used": used, "tyres": {k: v[0] for k, v in tyres.items()},
         "centres": {k: Vector(m @ Vector(c)) for k, c in centres.items()},
         "radius": {k: r * s for k, r in radius.items()},
         "transforms": total, "scale": s, "size": (float(L * s), float(W * s), float(H * s)),

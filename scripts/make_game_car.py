@@ -11,6 +11,7 @@ Settings (environment):
   WHEELBASE=3.6   metres between the axles; the car is scaled to it
   BODY_TRIS=24000 WHEEL_TRIS=2400   triangle budget
   BODY_TEX=4096 WHEEL_TEX=512       picture sizes
+  TYRE_COLOUR=0.025   tyre colour (0 = black, 1 = white) baked over Tripo's; "keep" leaves Tripo's colour
   TURN=<deg>      force a turn about the vertical axis if the car is found sideways
   PROOF=<dir>     render check pictures (rest, front wheels steered, top view)
   WEBP=0          keep PNG pictures inside the glb (default: WebP, much smaller)
@@ -46,6 +47,19 @@ if TWIN:
     for m in car["transforms"]:
         for o in hi:
             o.data.transform(m)
+    # Tripo often colours tyres mid grey. The twin lists the same parts in the same order, so its tyre parts
+    # can be found by position in the list and given rubber black before baking.
+    if os.environ.get("TYRE_COLOUR", "0.025") != "keep" and len(hi) == len(parts):
+        grey = float(os.environ.get("TYRE_COLOUR", "0.025"))
+        for k, t in car["tyres"].items():
+            twin = hi[parts.index(t)]
+            if cp.tris(twin) != cp.tris(t):
+                print("tyre", k, "does not line up with the twin; colour left as Tripo made it", flush=True)
+                continue
+            m = bpy.data.materials.new(f"rubber_{k}"); m.use_nodes = True
+            m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (grey, grey, grey, 1)
+            twin.data.materials.clear(); twin.data.materials.append(m)
+        print("tyres set to rubber black", flush=True)
 else:
     hi = []
     for o in parts:

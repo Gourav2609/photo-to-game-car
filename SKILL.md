@@ -75,5 +75,7 @@ Each kit's script has its own usage notes at the top.
 - Packing the picture layout of a mesh over ~60k triangles took 12-17 GB. The script skips careful packing above that.
 - An 8K bake peaked at about 13 GB. Bake at 4K; enlarge or composite afterwards if you need more.
 - Blender bakes into the picture node that is ACTIVE in the material. If the bake looks empty, that is usually why.
+- `kit/paint/clean_paint.py` suits a picture made of a few big pieces. When the colour picture is thousands of tiny pieces (a car with many small parts), its smoothing vote merges them and paints neighbouring colours across panels. Render the car with and without the cleaned paint and keep whichever looks better; on a fine layout that is usually the original.
+- Tyres: `make_game_car.py` paints the tyre parts rubber black before baking (`TYRE_COLOUR`, `keep` = Tripo's own grey). In the studio they still look grey if the lights are too strong; `studio_render.py` renders one stop darker by default (`EXPOSURE`).
 - Lettering and logos from the photo come out as smears. Use `kit/paint` decals for anything that must be readable.
 - If you start from someone else's photo of a branded car, the result carries their logos and livery. Check you may use them before publishing.
