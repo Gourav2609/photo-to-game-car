@@ -7,7 +7,7 @@ Built for [Browser GP](https://f1.honkpop.com), a free F1 game that runs in the 
 | Step | Result |
 |---|---|
 | Tripo, "Generate in Parts" from one photo | 95 separate parts, 4,783,910 triangles, 115.7 MB, about 4 minutes |
-| This repo: find the wheels, cut, bake, shrink | 33,616 triangles, 2.36 MB, wheels that roll and steer |
+| This repo: find the wheels, cut, bake, shrink (about 6 minutes in Blender, under 7.5 GB of memory) | 33,608 triangles, 3.46 MB, wheels that roll and steer |
 
 ## Use it with Claude Code
 
