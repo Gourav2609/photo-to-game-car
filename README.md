@@ -4,6 +4,14 @@ One photo of a car in, one light game car out, ready for a three.js (or any glTF
 
 Built for [Browser GP](https://f1.honkpop.com), a free F1 game that runs in the browser, where it turned a single photo into a raceable car:
 
+![The F1 car made from one photo, in a studio render](docs/f1-three-quarter.jpg)
+
+| | |
+|---|---|
+| ![Front](docs/f1-front.jpg) | ![Rear](docs/f1-rear.jpg) |
+
+![Top](docs/f1-top.jpg)
+
 | Step | Result |
 |---|---|
 | Tripo, "Generate in Parts" from one photo | 95 separate parts, 4,783,910 triangles, 115.7 MB, about 4 minutes |
