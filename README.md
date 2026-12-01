@@ -6,6 +6,8 @@ Built for [Browser GP](https://f1.honkpop.com), a free F1 game that runs in the 
 
 ![The F1 car made from one photo, in a studio render](docs/f1-three-quarter.jpg)
 
+The finished F1 car: Tripo's model in parts, plus wheels and suspension built by code (`kit/wheels`) and paint matched to the photo. The game version made by `scripts/make_game_car.py` is lighter; its numbers are in the table below.
+
 | | |
 |---|---|
 | ![Front](docs/f1-front.jpg) | ![Rear](docs/f1-rear.jpg) |
