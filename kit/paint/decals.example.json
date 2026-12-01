@@ -1,0 +1,15 @@
+{
+  "px_per_m": 1400,
+  "decals": [
+    {"name": "sidepod", "text": "VORTEX OIL", "font": "archivoblack", "colour": "#ffffff",
+     "width_m": 0.80, "height_m": 0.15, "slant": 0.18, "place": "sidepod", "sides": "both"},
+    {"name": "number", "text": "44", "font": "archivoblack", "colour": "#ffffff",
+     "width_m": 0.24, "height_m": 0.20, "slant": 0.12, "place": "engine_cover", "sides": "both"},
+    {"name": "nose", "text": "44", "font": "archivoblack", "colour": "#ffffff",
+     "width_m": 0.22, "height_m": 0.26, "place": "nose_top", "read_from": "front"},
+    {"name": "rearwing", "text": "POLAR AIR", "font": "barlowcondensed", "colour": "#ffffff",
+     "width_m": 0.48, "height_m": 0.14, "place": "rear_wing", "sides": "both"},
+    {"name": "frontwing", "text": "VORTEX OIL", "font": "barlowcondensed", "colour": "#ffffff",
+     "width_m": 0.32, "height_m": 0.09, "place": "front_wing", "sides": "both"}
+  ]
+}

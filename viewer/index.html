@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game car check</title>
+<style>
+  :root { --bg: #111317; --panel: #1b1e24; --text: #e8eaee; --dim: #9aa0aa; --ok: #46c172; --bad: #e5534b; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #panel { position: fixed; top: 16px; left: 16px; width: min(340px, calc(100% - 32px)); background: var(--panel);
+           border-radius: 10px; padding: 14px 16px; box-sizing: border-box; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  p { margin: 6px 0; color: var(--dim); }
+  label { display: block; margin-top: 10px; color: var(--dim); }
+  input[type=range] { width: 100%; }
+  ul { list-style: none; padding: 0; margin: 10px 0 0; }
+  li::before { content: '✓ '; color: var(--ok); }
+  li.bad::before { content: '✗ '; color: var(--bad); }
+  #drop { position: fixed; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.6); font-size: 20px; }
+  body.dragging #drop { display: grid; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>Game car check</h1>
+  <p id="status">Drop a .glb made by make_game_car.py here, or open this page with ?file=path/to/car.glb</p>
+  <label>Speed <span id="speedv">0</span> km/h <input id="speed" type="range" min="0" max="320" value="40"></label>
+  <label>Steering <span id="steerv">0</span>° <input id="steer" type="range" min="-24" max="24" value="0"></label>
+  <ul id="checks"></ul>
+</div>
+<div id="drop">Drop the car file</div>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadGameCar, checkGameCar } from '../kit/threejs/game-car.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2e36);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(4, 8, 3); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+scene.add(new THREE.GridHelper(20, 20, 0x555a63, 0x44484f));
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+camera.position.set(4.5, 2.2, 5.5);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.4, 0);
+
+const $ = (id) => document.getElementById(id);
+let car = null;
+
+async function show(url, bytes, name) {
+  try {
+    if (car) scene.remove(car.root);
+    car = await loadGameCar(url);
+    car.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    scene.add(car.root);
+    window.car = car;
+    window.draw = () => renderer.render(scene, camera);
+    $('status').textContent = `${name}${bytes ? ` · ${(bytes / 1e6).toFixed(2)} MB` : ''}`;
+    $('checks').innerHTML = checkGameCar(car).map((c) => `<li class="${c.ok ? '' : 'bad'}">${c.text}</li>`).join('');
+  } catch (e) {
+    $('status').textContent = `Could not load: ${e.message}`;
+  }
+}
+
+const q = new URLSearchParams(location.search).get('file');
+if (q) fetch(q, { method: 'HEAD' }).then((r) => show(q, +r.headers.get('content-length'), q)).catch(() => show(q, 0, q));
+
+addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dragging'); });
+addEventListener('dragleave', () => document.body.classList.remove('dragging'));
+addEventListener('drop', (e) => {
+  e.preventDefault(); document.body.classList.remove('dragging');
+  const f = e.dataTransfer.files[0];
+  if (f) show(URL.createObjectURL(f), f.size, f.name);
+});
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const kmh = +$('speed').value, deg = +$('steer').value;
+  $('speedv').textContent = kmh; $('steerv').textContent = deg;
+  if (car) car.update(dt, { speed: kmh / 3.6, steer: THREE.MathUtils.degToRad(deg) });
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

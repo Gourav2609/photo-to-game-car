@@ -1,0 +1,334 @@
+<!doctype html>
+<!--
+Mark car landmarks in a photo, for kit/match/solve_camera.py.
+
+How to use: open this file in a browser (double-click it; nothing is uploaded, the photo stays on your computer).
+1. "Photo": pick your photo of the real car.
+2. "Landmarks": pick the landmarks.json that landmarks.py wrote for your 3D car.
+3. Pick a landmark in the list on the right (the small side / top / front views show where it is on the car,
+   in red), then click that spot in the photo. The next unmarked landmark is picked for you.
+   Mark only points you can really see. 8 to 12 points spread over the whole car work best; 6 is the least.
+4. "Save picks.json". Put the file next to landmarks.json and run solve_camera.py.
+
+Photo controls: scroll = zoom, drag = move, click = place the chosen point (click again to move it).
+Keys: N = next landmark, Backspace = remove the chosen landmark's point, 0 = fit the photo.
+"Left" and "right" are the CAR's own left and right (the driver's left hand when sitting in it), not the
+photo's: in a photo of the car's front, the car's left side is on the right of the picture.
+
+"Load picks" opens an earlier picks.json to correct it. Points are saved in pixels of the full-size photo,
+measured from the picture's top-left corner.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark car landmarks</title>
+<style>
+  :root { --bg: #f4f4f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d9dc;
+          --pick: #e0322b; --done: #1f9d55; --sel: #fff3c4; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181a; --panel: #222225; --ink: #ececee; --muted: #9a9aa2; --line: #3a3a3f; --sel: #4a4120; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg);
+         color: var(--ink); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 16px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header label { display: inline-flex; gap: 6px; align-items: center; }
+  header .count { margin-left: auto; color: var(--muted); }
+  button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px;
+           background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.main { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  main { flex: 1; display: flex; min-height: 0; }
+  #stage { flex: 1; position: relative; overflow: hidden; background: #0e0e10; cursor: crosshair; }
+  #photo { position: absolute; inset: 0; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8a92; text-align: center;
+           padding: 16px; }
+  #loupe { position: absolute; right: 12px; bottom: 12px; width: 180px; height: 180px; border: 2px solid #fff;
+           border-radius: 6px; display: none; background: #000; pointer-events: none; }
+  aside { width: 360px; max-width: 45vw; display: flex; flex-direction: column; border-left: 1px solid var(--line);
+          background: var(--panel); min-height: 0; }
+  #views { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); }
+  #views figure { margin: 0; }
+  #views canvas { width: 100%; height: 90px; background: var(--bg); border-radius: 4px; display: block; }
+  #views figcaption { font-size: 11px; color: var(--muted); }
+  #help { padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 58px; }
+  #help b { display: block; }
+  #list { overflow: auto; flex: 1; }
+  .row { display: flex; gap: 8px; align-items: baseline; padding: 6px 12px; border-bottom: 1px solid var(--line);
+         cursor: pointer; }
+  .row.sel { background: var(--sel); }
+  .row .dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none;
+              align-self: center; }
+  .row.done .dot { background: var(--done); border-color: var(--done); }
+  .row .xy { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .row .clear { visibility: hidden; border: 0; background: none; color: var(--muted); padding: 0 4px; }
+  .row.done .clear { visibility: visible; }
+  footer { padding: 10px 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; }
+  #out { width: 100%; height: 70px; font: 11px ui-monospace, monospace; display: none; }
+  input[type=file] { max-width: 210px; }
+  @media (max-width: 760px) { main { flex-direction: column; } aside { width: auto; max-width: none; height: 45vh; }
+                              #stage { min-height: 50vh; }
+                              #views { grid-template-columns: repeat(4, 1fr); } #views canvas { height: 56px; }
+                              #list { min-height: 120px; } }
+</style>
+</head>
+<body>
+<header>
+  <label>Photo <input type="file" id="fPhoto" accept="image/*"></label>
+  <label>Landmarks <input type="file" id="fMarks" accept=".json,application/json"></label>
+  <label>Load picks <input type="file" id="fPicks" accept=".json,application/json"></label>
+  <span class="count" id="count">0 marked</span>
+  <button class="main" id="save">Save picks.json</button>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="photo"></canvas>
+    <div id="empty">Pick a photo and the landmarks.json for your car.<br>Nothing leaves this computer.</div>
+    <canvas id="loupe" width="180" height="180"></canvas>
+  </div>
+  <aside>
+    <div id="views">
+      <figure><canvas id="vSide"></canvas><figcaption>side, from the car's left (nose to the left)</figcaption></figure>
+      <figure><canvas id="vTop"></canvas><figcaption>top (nose to the left, car's left at the top)</figcaption></figure>
+      <figure><canvas id="vFront"></canvas><figcaption>front (car's left on the right)</figcaption></figure>
+      <figure><canvas id="vRear"></canvas><figcaption>rear (car's left on the left)</figcaption></figure>
+    </div>
+    <div id="help"><b>No landmark chosen</b><span></span></div>
+    <div id="list"></div>
+    <footer>
+      <button id="next">Next unmarked (N)</button>
+      <button id="fit">Fit photo (0)</button>
+      <button id="copy">Show JSON</button>
+      <textarea id="out" readonly></textarea>
+    </footer>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const S = { img: null, photoName: "", marksName: "", marks: [], preview: [], picks: {}, sel: -1,
+            zoom: 1, ox: 0, oy: 0, drag: null, mouse: null };
+
+function readJSON(file) {
+  return file.text().then((t) => JSON.parse(t));
+}
+
+$("fPhoto").addEventListener("change", (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();                       // <img> applies the phone's rotation flag, like the Python side
+  img.onload = () => {
+    if (S.img && (S.img.naturalWidth !== img.naturalWidth || S.img.naturalHeight !== img.naturalHeight)) S.picks = {};
+    S.img = img; S.photoName = f.name; $("empty").style.display = "none"; fit(); drawList();
+  };
+  img.src = URL.createObjectURL(f);
+});
+
+$("fMarks").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = await readJSON(f);
+    if (!Array.isArray(j.landmarks)) throw new Error("no landmarks list in this file");
+    S.marks = j.landmarks; S.preview = j.preview || []; S.marksName = f.name;
+    S.sel = S.marks.findIndex((m) => !(m.name in S.picks));
+    drawList(); drawViews(); draw();
+  } catch (err) { alert("Could not read landmarks: " + err.message); }
+});
+
+$("fPicks").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = await readJSON(f);
+    if (S.img && j.width && (j.width !== S.img.naturalWidth || j.height !== S.img.naturalHeight))
+      alert(`These picks were made on a ${j.width}x${j.height} picture; this photo is ` +
+            `${S.img.naturalWidth}x${S.img.naturalHeight}. Points may be off.`);
+    S.picks = j.points || {}; drawList(); draw();
+  } catch (err) { alert("Could not read picks: " + err.message); }
+});
+
+// ---------------------------------------------------------------- photo view
+const cv = $("photo"), ctx = cv.getContext("2d");
+function sizeCanvas() {
+  const r = $("stage").getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  cv.style.width = r.width + "px"; cv.style.height = r.height + "px";
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+}
+function fit() {
+  if (!S.img) return;
+  const r = $("stage").getBoundingClientRect();
+  S.zoom = Math.min(r.width / S.img.naturalWidth, r.height / S.img.naturalHeight) * 0.96;
+  S.ox = (r.width - S.img.naturalWidth * S.zoom) / 2; S.oy = (r.height - S.img.naturalHeight * S.zoom) / 2;
+  draw();
+}
+const toImg = (x, y) => [(x - S.ox) / S.zoom, (y - S.oy) / S.zoom];
+const toScreen = (u, v) => [S.ox + u * S.zoom, S.oy + v * S.zoom];
+
+function draw() {
+  sizeCanvas();
+  const r = $("stage").getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  if (!S.img) return;
+  ctx.imageSmoothingEnabled = S.zoom < 2;
+  ctx.drawImage(S.img, S.ox, S.oy, S.img.naturalWidth * S.zoom, S.img.naturalHeight * S.zoom);
+  ctx.font = "12px system-ui, sans-serif";
+  S.marks.forEach((m, i) => {
+    const p = S.picks[m.name]; if (!p) return;
+    const [x, y] = toScreen(p[0], p[1]);
+    const sel = i === S.sel;
+    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    cross(x, y, sel ? 11 : 8);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = sel ? "#ff3b30" : "#34d058";
+    cross(x, y, sel ? 11 : 8);
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    const t = m.name, w = ctx.measureText(t).width;
+    ctx.fillRect(x + 10, y - 20, w + 8, 16);
+    ctx.fillStyle = "#fff"; ctx.fillText(t, x + 14, y - 8);
+  });
+  drawLoupe();
+}
+function cross(x, y, s) {
+  ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.moveTo(x, y - s); ctx.lineTo(x, y + s);
+  ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, s * 0.55, 0, Math.PI * 2); ctx.stroke();
+}
+function drawLoupe() {
+  const L = $("loupe"), g = L.getContext("2d");
+  if (!S.img || !S.mouse) { L.style.display = "none"; return; }
+  L.style.display = "block";
+  const [u, v] = toImg(S.mouse[0], S.mouse[1]);
+  const span = Math.max(12, 60 / Math.max(S.zoom, 0.05) / 4);      // photo pixels across the loupe
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = "#000"; g.fillRect(0, 0, 180, 180);
+  g.drawImage(S.img, u - span / 2, v - span / 2, span, span, 0, 0, 180, 180);
+  g.strokeStyle = "#ff3b30"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(90, 0); g.lineTo(90, 180); g.moveTo(0, 90); g.lineTo(180, 90); g.stroke();
+}
+
+cv.addEventListener("wheel", (e) => {
+  if (!S.img) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const [u, v] = toImg(x, y);
+  S.zoom = Math.min(40, Math.max(0.02, S.zoom * Math.exp(-e.deltaY * 0.0015)));
+  S.ox = x - u * S.zoom; S.oy = y - v * S.zoom; draw();
+}, { passive: false });
+cv.addEventListener("pointerdown", (e) => {
+  if (!S.img) return;
+  cv.setPointerCapture(e.pointerId);
+  S.drag = { x: e.clientX, y: e.clientY, ox: S.ox, oy: S.oy, moved: false };
+});
+cv.addEventListener("pointermove", (e) => {
+  const r = cv.getBoundingClientRect(); S.mouse = [e.clientX - r.left, e.clientY - r.top];
+  if (S.drag) {
+    const dx = e.clientX - S.drag.x, dy = e.clientY - S.drag.y;
+    if (Math.hypot(dx, dy) > 4) S.drag.moved = true;
+    if (S.drag.moved) { S.ox = S.drag.ox + dx; S.oy = S.drag.oy + dy; }
+  }
+  draw();
+});
+cv.addEventListener("pointerleave", () => { S.mouse = null; draw(); });
+cv.addEventListener("pointerup", (e) => {
+  const d = S.drag; S.drag = null;
+  if (!d || d.moved || !S.img || S.sel < 0) return;
+  const r = cv.getBoundingClientRect();
+  const [u, v] = toImg(e.clientX - r.left, e.clientY - r.top);
+  if (u < 0 || v < 0 || u > S.img.naturalWidth || v > S.img.naturalHeight) return;
+  S.picks[S.marks[S.sel].name] = [Math.round(u * 2) / 2, Math.round(v * 2) / 2];
+  nextUnmarked(); drawList(); drawViews(); draw();
+});
+window.addEventListener("resize", () => draw());
+
+// ---------------------------------------------------------------- list and help
+function nextUnmarked() {
+  if (!S.marks.length) return;
+  for (let k = 1; k <= S.marks.length; k++) {
+    const i = (S.sel + k) % S.marks.length;
+    if (!(S.marks[i].name in S.picks)) { S.sel = i; return; }
+  }
+}
+function select(i) { S.sel = i; drawList(); drawViews(); draw(); }
+function drawList() {
+  const box = $("list"); box.innerHTML = "";
+  S.marks.forEach((m, i) => {
+    const row = document.createElement("div");
+    row.className = "row" + (i === S.sel ? " sel" : "") + (m.name in S.picks ? " done" : "");
+    const p = S.picks[m.name];
+    row.innerHTML = `<span class="dot"></span><span></span><span class="xy"></span><button class="clear" title="remove">x</button>`;
+    row.children[1].textContent = m.label || m.name;
+    row.children[2].textContent = p ? `${p[0]}, ${p[1]}` : "";
+    row.addEventListener("click", () => select(i));
+    row.querySelector(".clear").addEventListener("click", (e) => { e.stopPropagation(); delete S.picks[m.name]; select(i); });
+    box.appendChild(row);
+    if (i === S.sel) row.scrollIntoView({ block: "nearest" });
+  });
+  const n = Object.keys(S.picks).length;
+  $("count").textContent = `${n} marked` + (n && n < 6 ? " (need at least 6)" : "");
+  const m = S.marks[S.sel];
+  $("help").children[0].textContent = m ? (m.label || m.name) : "No landmark chosen";
+  $("help").children[1].textContent = m ? (m.help || "") : (S.marks.length ? "" : "Load landmarks.json first.");
+}
+
+// ---------------------------------------------------------------- the car's points from four sides
+// 3D frame: metres, nose toward -Y, the car's left toward +X, up +Z.
+const VIEWS = { vSide: (p) => [p[1], -p[2]], vTop: (p) => [p[1], -p[0]], vFront: (p) => [p[0], -p[2]],
+                vRear: (p) => [-p[0], -p[2]] };
+function drawViews() {
+  for (const id in VIEWS) {
+    const c = $(id), d = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+    c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+    const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    if (!S.preview.length) continue;
+    const f = VIEWS[id], P = S.preview.map(f);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const s = Math.min((r.width - 12) / (x1 - x0 || 1), (r.height - 12) / (y1 - y0 || 1));
+    const ox = (r.width - (x1 - x0) * s) / 2 - x0 * s, oy = (r.height - (y1 - y0) * s) / 2 - y0 * s;
+    g.fillStyle = getComputedStyle(document.body).getPropertyValue("--muted");
+    g.globalAlpha = 0.45;
+    for (const [x, y] of P) g.fillRect(ox + x * s - 0.5, oy + y * s - 0.5, 1.2, 1.2);
+    g.globalAlpha = 1;
+    S.marks.forEach((m, i) => {
+      if (i === S.sel || !(m.name in S.picks)) return;
+      const [x, y] = f(m.xyz); g.fillStyle = "#1f9d55";
+      g.beginPath(); g.arc(ox + x * s, oy + y * s, 2.5, 0, Math.PI * 2); g.fill();
+    });
+    const m = S.marks[S.sel];
+    if (m) {
+      const [x, y] = f(m.xyz); g.fillStyle = "#e0322b"; g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(ox + x * s, oy + y * s, 5, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- saving
+function picksJSON() {
+  const order = S.marks.map((m) => m.name).filter((n) => n in S.picks);
+  const points = {}; for (const n of order) points[n] = S.picks[n];
+  return JSON.stringify({ photo: S.photoName, landmarks_file: S.marksName,
+                          width: S.img ? S.img.naturalWidth : null, height: S.img ? S.img.naturalHeight : null,
+                          units: "pixels of the full-size photo, from its top-left corner", points }, null, 1);
+}
+$("save").addEventListener("click", () => {
+  if (!S.img) { alert("Pick the photo first."); return; }
+  const n = Object.keys(S.picks).length;
+  if (n < 6 && !confirm(`Only ${n} points marked; the camera needs at least 6. Save anyway?`)) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([picksJSON()], { type: "application/json" }));
+  a.download = "picks.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$("copy").addEventListener("click", () => { const o = $("out"); o.style.display = "block"; o.value = picksJSON(); o.select(); });
+$("next").addEventListener("click", () => { nextUnmarked(); drawList(); drawViews(); draw(); });
+$("fit").addEventListener("click", fit);
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "n" || e.key === "N") { nextUnmarked(); drawList(); drawViews(); draw(); }
+  else if (e.key === "0") fit();
+  else if ((e.key === "Backspace" || e.key === "Delete") && S.marks[S.sel]) {
+    e.preventDefault(); delete S.picks[S.marks[S.sel].name]; drawList(); drawViews(); draw();
+  }
+});
+draw();
+</script>
+</body>
+</html>
