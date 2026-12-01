@@ -27,7 +27,7 @@ A second test started from a text description instead of a photo: a GT race car.
 
 ## Use it with a coding agent
 
-This is an agent skill: [SKILL.md](SKILL.md) is a plain instruction file, and the work is done by the scripts in this repo. Any coding agent that can run shell commands and connect to Tripo's MCP server should be able to follow it, for example Claude Code, Codex or Cursor. It was built and tested with Claude Code; the other agents' set-up steps below come from their own documentation and have not been tried with this repo.
+This is an agent skill: [SKILL.md](SKILL.md) is a plain instruction file, and the work is done by the scripts in this repo. Any coding agent that can run shell commands and connect to Tripo's MCP server should be able to follow it, for example Claude Code, Codex or Cursor. It was built and tested with Claude Code. The Codex and Cursor set-up lines below follow the usual way each adds a remote MCP server; they have not been tried with this repo, so check your agent's own docs if one fails.
 
 Point your agent at this repo and say what you want:
 
