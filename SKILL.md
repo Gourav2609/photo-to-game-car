@@ -7,7 +7,7 @@ description: Turn one photo (or picture) of a car into a light, game-ready 3D ca
 
 One photo in, one game car out: a glb with five parts (`body`, `wheel_FL`, `wheel_FR`, `wheel_RL`, `wheel_RR`), each wheel's origin at its centre, real metres, nose toward +Z, under ~35k triangles and a few MB.
 
-What one real run looked like (an F1 car, Nov 2026): Tripo made 95 separate parts and 4,783,910 triangles (115.7 MB) in about 4 minutes; the game version was 33,616 triangles and 2.36 MB.
+What one real run looked like (an F1 car, Nov 2026): Tripo made 95 separate parts and 4,783,910 triangles (115.7 MB) in about 4 minutes; the game version was 33,608 triangles and 3.46 MB.
 
 ## What you need
 
