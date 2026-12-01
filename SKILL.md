@@ -1,6 +1,6 @@
 ---
 name: photo-to-game-car
-description: Turn one photo (or picture) of a car into a light, game-ready 3D car for a browser game. Uses Tripo through its official connector to make the model in separate parts and colour it, then Blender scripts to find the four wheels and give them pivots, cut the model to a triangle budget, bake its detail into pictures, and export a small glb that three.js can drive. Optional kits rebuild the wheels by code, clean the paint, add your own decals, and score how close the result is to the photo. Use when someone wants a car (F1, race car, kart, road car) from a picture into a three.js / web game, or says "photo to game car", "Tripo car into my game", "make this car game-ready".
+description: Turn one photo (or picture) of a car into a light, game-ready 3D car for a browser game. Uses Tripo through its MCP server to make the model in separate parts and colour it, then Blender scripts to find the four wheels and give them pivots, cut the model to a triangle budget, bake its detail into pictures, and export a small glb that three.js can drive. Optional kits rebuild the wheels by code, clean the paint, add your own decals, and score how close the result is to the photo. Use when someone wants a car (F1, race car, kart, road car) from a picture into a three.js / web game, or says "photo to game car", "Tripo car into my game", "make this car game-ready".
 ---
 
 # Photo to game car
@@ -11,7 +11,8 @@ What one real run looked like (an F1 car, Nov 2026): Tripo made 95 separate part
 
 ## What you need
 
-- A Tripo account with the Tripo connector added to Claude Code (`claude mcp add --transport http tripo https://msapi.tripo3d.ai/mcp`, then sign in). Tripo steps use your credits.
+- A Tripo account, with Tripo's MCP server (`https://msapi.tripo3d.ai/mcp`) connected to your agent and signed in. The README has the set-up for Claude Code, Codex and Cursor. Tripo steps use your credits. The steps below name Tripo's MCP tools (`tripo_image_to_model` and so on); some agents show them with a prefix such as the server name.
+- A way to run shell commands. Steps 6 and 7 run Blender, Python and a small web server.
 - Blender 4.2 or newer, run from the command line (`blender -b -P ...`). On a Mac: `/Applications/Blender.app/Contents/MacOS/Blender`.
 - Python 3 with Pillow (for `scripts/glb_webp.py` and the kits); numpy and scipy for the paint kit; OpenCV for the photo-match kit.
 - A photo you have the right to use. A 3/4 view from the front and slightly above, whole car in frame, plain background, works best.
@@ -20,7 +21,7 @@ What one real run looked like (an F1 car, Nov 2026): Tripo made 95 separate part
 
 ### 1. Ask before spending
 
-Tell the user which Tripo steps you will run and that they use credits; the connector cannot check the balance or the price. Prices change: point them to Tripo's own pricing. Get a yes.
+Tell the user which Tripo steps you will run and that they use credits; the MCP server cannot check the balance or the price. Prices change: point them to Tripo's own pricing. Get a yes.
 
 ### 2. Upload the photo
 

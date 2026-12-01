@@ -25,13 +25,35 @@ A second test started from a text description instead of a photo: a GT race car.
 
 ![The finished game car in the studio render: front, side, rear and a wheel close-up](docs/gt-studio.jpg)
 
-## Use it with Claude Code
+## Use it with a coding agent
 
-Point your Claude at this repo and say what you want:
+This is an agent skill: [SKILL.md](SKILL.md) is a plain instruction file, and the work is done by the scripts in this repo. Any coding agent that can run shell commands and connect to Tripo's MCP server should be able to follow it, for example Claude Code, Codex or Cursor. It was built and tested with Claude Code; the other agents' set-up steps below come from their own documentation and have not been tried with this repo.
+
+Point your agent at this repo and say what you want:
 
 > Read SKILL.md in this repo and turn `my-car.jpg` into a game car for my three.js game.
 
-[SKILL.md](SKILL.md) walks Claude through every step: uploading the photo to Tripo through Tripo's official connector, making the model in parts and colouring it, downloading both, running the Blender scripts, and checking the result. To have it as a skill everywhere, copy this folder into `~/.claude/skills/photo-to-game-car`.
+SKILL.md walks the agent through every step: uploading the photo to Tripo through Tripo's MCP server, making the model in parts and colouring it, downloading both, running the Blender scripts, and checking the result.
+
+To have it as a skill in every project, copy this folder into your agent's skills folder:
+
+| Agent | Skills folder |
+|---|---|
+| Claude Code | `~/.claude/skills/photo-to-game-car` |
+| Codex | `~/.agents/skills/photo-to-game-car` |
+| Cursor | `~/.agents/skills/photo-to-game-car` (Cursor also reads `~/.claude/skills`) |
+| Others | wherever your agent loads `SKILL.md` folders from, or just ask it to read SKILL.md |
+
+### Connect Tripo
+
+The Tripo steps go through Tripo's MCP server, `https://msapi.tripo3d.ai/mcp`. You sign in to your Tripo account the first time, and the steps use your credits.
+
+| Agent | Set-up |
+|---|---|
+| Claude Code | `claude mcp add --transport http tripo https://msapi.tripo3d.ai/mcp`, then sign in from `/mcp` |
+| Codex (CLI, IDE extension and app share one config) | `codex mcp add tripo --url https://msapi.tripo3d.ai/mcp`, then `codex mcp login tripo` |
+| Cursor | add `{"mcpServers": {"tripo": {"url": "https://msapi.tripo3d.ai/mcp"}}}` to `~/.cursor/mcp.json`, then sign in from Cursor's MCP settings |
+| Others | add a remote (streamable HTTP) MCP server with that address and sign in with OAuth |
 
 ## What's inside
 
@@ -49,12 +71,12 @@ Point your Claude at this repo and say what you want:
 
 ## You need
 
-- A [Tripo](https://www.tripo3d.ai) account, with its connector in Claude Code: `claude mcp add --transport http tripo https://msapi.tripo3d.ai/mcp`. The Tripo steps use your credits.
+- A [Tripo](https://www.tripo3d.ai) account, with its MCP server connected to your agent (see Connect Tripo above). The Tripo steps use your credits.
 - Blender 4.2 or newer.
 - Python 3 with Pillow, numpy and scipy (and OpenCV for `kit/match`).
 - A photo you have the right to use.
 
-## Without Claude
+## Without an agent
 
 ```bash
 blender -b --python-exit-code 1 -P scripts/make_game_car.py -- parts.glb out/car.glb colour.glb
