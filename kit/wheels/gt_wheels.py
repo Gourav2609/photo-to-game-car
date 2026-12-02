@@ -9,7 +9,9 @@ Settings (environment):
   FRONT_R REAR_R tyre radius (metres); default = the old wheel's half height
   WIDTH=0.30     tyre width (metres)
   SEG=128        segments round the wheel
-  SPOKE_W=0.017 SPOKE_T=0.02  spoke width and depth (metres); SPLIT=15 degrees each spoke of a pair turns out
+  SPOKE_W=0.04 SPOKE_W_RIM=0.02 SPOKE_T=0.036 SPOKE_T_RIM=0.02  spoke width and depth at the hub and at the rim
+  SPLIT=18 degrees each spoke of a pair turns out by the rim; CURVE=3 degrees of swirl; HUB_IN=0.075 dish depth
+  DISC_GAP=0.025 brake disc edge inside the rim; CAL_ANG=60 caliper position (degrees)
   LIP_X=1.03 LIP_W=0.018  rim lip place (share of half width) and height
 Materials named keep_* (lip, nut, disc) keep their own colour in kit/match/render_studio.py.
 """
@@ -38,7 +40,8 @@ def mat(name, col, rough, metal=0.0):
 
 M = {"tyre": mat("wheel_tyre", (0.02, 0.02, 0.021), 0.75), "rim": mat("wheel_rim", (0.03, 0.03, 0.032), 0.35),
      "lip": mat("keep_lip", (0.8, 0.8, 0.82), 0.15, 1.0), "nut": mat("keep_nut", (0.7, 0.7, 0.72), 0.25, 1.0),
-     "disc": mat("keep_disc", (0.55, 0.54, 0.52), 0.4, 1.0), "cal": mat("wheel_caliper", (0.02, 0.02, 0.02), 0.4)}
+     "disc": mat("keep_disc", (0.72, 0.71, 0.69), 0.3, 1.0), "cal": mat("keep_caliper", (0.32, 0.32, 0.33), 0.35, 0.6),
+     "hub": mat("keep_hub", (0.04, 0.04, 0.045), 0.3, 0.5)}
 ORDER = list(M)
 
 
@@ -80,27 +83,46 @@ def build(R, W):
     lip = [(lx - 0.012, RIM - 0.006), (lx, RIM - 0.004), (lx + 0.002, RIM + 0.006), (lx, RIM + E("LIP_W", 0.018)),
            (lx - 0.01, RIM + E("LIP_W", 0.018) + 0.004)]
     revolve(bm, lip, ORDER.index("lip"))
-    # hub and spokes: dished, the hub sits 6 cm in from the outer face
-    hub_x = lx - 0.07
-    revolve(bm, [(hub_x, 0.0), (hub_x + 0.012, 0.05), (hub_x, 0.062), (hub_x - 0.03, 0.062)], ORDER.index("rim"), 48)
-    SPLIT = math.radians(E("SPLIT", 15))
-    for k in range(5):                                  # five Y pairs: joined at the hub, split toward the rim
+    # hub and spokes: dished, the hub sits HUB_IN in from the outer face
+    hub_x = lx - E("HUB_IN", 0.075)
+    revolve(bm, [(hub_x - 0.02, 0.0), (hub_x + 0.008, 0.0), (hub_x + 0.012, 0.045), (hub_x + 0.004, 0.068),
+                 (hub_x - 0.025, 0.07)], ORDER.index("rim"), 60)
+    SPLIT = math.radians(E("SPLIT", 18)); CURVE = math.radians(E("CURVE", 3)); N = 14
+    w0, w1 = E("SPOKE_W", 0.04), E("SPOKE_W_RIM", 0.02)      # width at the hub, at the rim
+    d0, d1 = E("SPOKE_T", 0.036), E("SPOKE_T_RIM", 0.02)       # depth at the hub, at the rim
+    r0, r1 = 0.058, RIM - 0.004
+    x0, x1 = hub_x + 0.008, lx - 0.006
+    for k in range(5):                                  # five Y pairs: joined at the hub, curving apart toward the rim
         a0 = 2 * math.pi * k / 5
         for s_ in (-1, 1):
-            r0, r1 = 0.05, RIM - 0.006
-            x0, x1 = hub_x + 0.006, lx - 0.008
-            p0 = Vector((x0, r0 * math.cos(a0 + s_ * 0.05), r0 * math.sin(a0 + s_ * 0.05)))
-            p1 = Vector((x1, r1 * math.cos(a0 + s_ * SPLIT), r1 * math.sin(a0 + s_ * SPLIT)))
-            d = p1 - p0; L = d.length
-            rot = d.to_track_quat("Y", "X").to_matrix().to_4x4()
-            m4 = Matrix.Translation((p0 + p1) / 2) @ rot @ Matrix.Diagonal(Vector((E("SPOKE_T", 0.02), L, SW, 1)))
-            box(bm, m4, ORDER.index("rim"))
-    # centre-lock nut (12-sided) and brake disc + caliper behind the spokes
-    revolve(bm, [(hub_x + 0.005, 0.0), (hub_x + 0.045, 0.0), (hub_x + 0.045, 0.03), (hub_x + 0.005, 0.034)],
-            ORDER.index("nut"), 12)
-    revolve(bm, [(hub_x - 0.07, 0.07), (hub_x - 0.07, RIM - 0.04), (hub_x - 0.1, RIM - 0.04), (hub_x - 0.1, 0.07)],
-            ORDER.index("disc"), 64)
-    box(bm, Matrix.Translation((hub_x - 0.06, 0, RIM - 0.06)) @ Matrix.Diagonal(Vector((0.05, 0.16, 0.05, 1))), ORDER.index("cal"))
+            rings = []
+            for i in range(N + 1):
+                t = i / N
+                r = r0 + (r1 - r0) * t
+                ang = a0 + s_ * (0.02 + SPLIT * math.sin(min(1.0, t * 1.15) * math.pi / 2))   # arms bow apart + CURVE * math.sin(math.pi * t)   # pair split + swirl
+                x = x0 + (x1 - x0) * (1 - (1 - t) ** 2)                                    # dish: steep near the hub
+                c = Vector((x, r * math.cos(ang), r * math.sin(ang)))
+                tang = Vector((-math.sin(ang), math.cos(ang), 0)).normalized()   # across the spoke (in the wheel plane)
+                tang = Vector((0, -math.sin(ang), math.cos(ang)))
+                ax = Vector((1, 0, 0))
+                w = w0 + (w1 - w0) * t; d = d0 + (d1 - d0) * t
+                rings.append([bm.verts.new(c + tang * sw * w / 2 + ax * sd * d / 2) for sw, sd in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            for i in range(N):
+                for j in range(4):
+                    f = bm.faces.new((rings[i][j], rings[i][(j + 1) % 4], rings[i + 1][(j + 1) % 4], rings[i + 1][j]))
+                    f.material_index = ORDER.index("rim"); f.smooth = False
+    # centre-lock nut: dark hub ring and a silver nut with a domed cap
+    revolve(bm, [(hub_x + 0.01, 0.06), (hub_x + 0.03, 0.058), (hub_x + 0.032, 0.042)], ORDER.index("hub"), 48)
+    revolve(bm, [(hub_x + 0.01, 0.042), (hub_x + 0.045, 0.040), (hub_x + 0.06, 0.03), (hub_x + 0.068, 0.012),
+                 (hub_x + 0.07, 0.0)], ORDER.index("nut"), 12)
+    # brake disc (large, silver) and caliper at the top rear, both seen through the spokes
+    dr = RIM - E("DISC_GAP", 0.025)
+    revolve(bm, [(hub_x - 0.06, 0.09), (hub_x - 0.06, dr), (hub_x - 0.092, dr), (hub_x - 0.092, 0.09)], ORDER.index("disc"), 96)
+    cal_a = math.radians(E("CAL_ANG", 60))
+    cy, cz = (dr - 0.03) * math.cos(cal_a), (dr - 0.03) * math.sin(cal_a)
+    m4 = (Matrix.Translation((hub_x - 0.04, cy, cz)) @ Matrix.Rotation(cal_a - math.pi / 2, 4, "X")
+          @ Matrix.Diagonal(Vector((0.06, 0.20, 0.07, 1))))
+    box(bm, m4, ORDER.index("cal"))
     me = bpy.data.meshes.new("wheel"); bm.to_mesh(me); bm.free()
     for m in M.values():
         me.materials.append(m)
