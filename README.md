@@ -71,7 +71,7 @@ The Tripo steps go through Tripo's MCP server, `https://msapi.tripo3d.ai/mcp`. Y
 
 ## You need
 
-- A [Tripo](https://www.tripo3d.ai) account, with its MCP server connected to your agent (see Connect Tripo above). The Tripo steps use your credits.
+- A [Tripo](https://tripo.pxf.io/9VkQVY?p.invite_code=W5YZ8N) account, with its MCP server connected to your agent (see Connect Tripo above). The Tripo steps use your credits.
 - Blender 4.2 or newer.
 - Python 3 with Pillow, numpy and scipy (and OpenCV for `kit/match`).
 - A photo you have the right to use.
