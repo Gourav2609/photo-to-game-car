@@ -9,6 +9,8 @@ Settings (environment):
   KEEP=30       degrees: a point's normal may not turn further than this from its own (keeps creases and edges)
   ZMIN=-1       only points at or above this height (metres) are smoothed
   NAMES=body    objects whose name starts with this are smoothed
+  FLAT_MATS=<names>  materials (name starts, comma separated) whose every connected patch of faces gets ONE direction:
+                for glass panes, which should mirror like a flat sheet
   SKIN=<skin.glb>  first take each point's direction from the nearest same-facing point of a clean panel surface
                    (kit/shape/clean_panels.py), within SKIN_D=0.05 metres; then the averaging passes run as usual
 """
@@ -20,6 +22,7 @@ SRC, OUT = sys.argv[sys.argv.index("--") + 1:][:2]
 E = lambda k, d: float(os.environ.get(k, d))
 ITERS, KEEP, ZMIN = int(E("ITERS", 40)), np.cos(np.radians(E("KEEP", 30))), E("ZMIN", -1)
 NAMES = os.environ.get("NAMES", "body")
+FLAT = [k for k in os.environ.get("FLAT_MATS", "").split(",") if k]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 SKIN = None
@@ -82,7 +85,38 @@ for o in [o for o in bpy.context.scene.objects if o.type == "MESH" and o.name.st
         upd = act & ok
         vn[upd] = acc[upd]
     out = vn[inv]
-    me.normals_split_custom_set_from_vertices([tuple(v) for v in out])
+    flat = [i for i, m in enumerate(me.materials) if m and any(m.name.startswith(k) for k in FLAT)]
+    if not flat:
+        me.normals_split_custom_set_from_vertices([tuple(v) for v in out])
+    else:
+        # panes (glass): every connected patch of such faces gets one direction, so it mirrors like a flat sheet
+        lv = np.empty(len(me.loops), np.int64); me.loops.foreach_get("vertex_index", lv)
+        ln = out[lv].copy()
+        pm = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get("material_index", pm)
+        ls = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get("loop_start", ls)
+        lt = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get("loop_total", lt)
+        pn = np.empty(len(me.polygons) * 3); me.polygons.foreach_get("normal", pn); pn = pn.reshape(-1, 3)
+        pa = np.empty(len(me.polygons)); me.polygons.foreach_get("area", pa)
+        faces = np.where(np.isin(pm, flat))[0]
+        parent = {}
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]; x = parent[x]
+            return x
+        for f in faces:                                   # join faces that share a (welded) point
+            vs = inv[lv[ls[f]:ls[f] + lt[f]]]
+            r0 = find(int(vs[0]))
+            for w in vs[1:]:
+                parent[find(int(w))] = r0
+        groups = {}
+        for f in faces:
+            groups.setdefault(find(int(inv[lv[ls[f]]])), []).append(f)
+        for g in groups.values():
+            g = np.array(g); nrm = (pn[g] * pa[g][:, None]).sum(0); nrm /= np.linalg.norm(nrm) + 1e-12
+            for f in g:
+                ln[ls[f]:ls[f] + lt[f]] = nrm
+        me.normals_split_custom_set([tuple(v) for v in ln])
+        print(o.name, "flat panes:", len(groups), flush=True)
     print(o.name, "smoothed", int(act.sum()), "of", m, "points", flush=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_normals=True)
 print("WROTE", OUT, flush=True)

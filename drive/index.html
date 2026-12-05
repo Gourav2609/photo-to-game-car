@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jimny drive test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #9fb4c4; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; color: #fff; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; bottom: 16px; background: rgba(12, 16, 20, .72); border-radius: 10px; padding: 12px 14px; min-width: 220px; }
+  #speed { font-size: 34px; font-weight: 700; letter-spacing: .5px; }
+  #speed small { font-size: 13px; font-weight: 400; opacity: .7; margin-left: 4px; }
+  #lean { opacity: .85; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  #springs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+  .w { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 6px; font-size: 12px; opacity: .9; }
+  .bar { position: relative; height: 8px; background: rgba(255, 255, 255, .16); border-radius: 4px; overflow: hidden; }
+  .bar i { position: absolute; top: 0; bottom: 0; left: 50%; background: #5fd08a; }
+  .bar.off i { background: #e2b04a; }
+  .bar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, .6); }
+  #keys { position: fixed; right: 16px; bottom: 16px; background: rgba(12, 16, 20, .72); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; line-height: 1.7; }
+  #keys b { display: inline-block; min-width: 74px; font-weight: 600; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; background: #1a2026; font-size: 16px; }
+  body.nohud #hud, body.nohud #keys { display: none; }
+  @media (max-width: 720px) { #keys { display: none; } }
+</style>
+</head>
+<body>
+<div id="load">Loading the car…</div>
+<div id="hud">
+  <div id="speed">0<small>km/h</small></div>
+  <div id="lean">lean 0.0°  nose 0.0°</div>
+  <div id="springs"></div>
+</div>
+<div id="keys">
+  <div><b>W A S D</b> drive (arrows too)</div>
+  <div><b>Space</b> handbrake</div>
+  <div><b>X</b> see-through body</div>
+  <div><b>C</b> camera</div>
+  <div><b>4</b> four-wheel drive</div>
+  <div><b>R</b> back on its wheels</div>
+  <div><b>T</b> back to the start</div>
+  <div><b>Drag</b> look round</div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

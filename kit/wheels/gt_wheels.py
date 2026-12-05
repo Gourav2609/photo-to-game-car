@@ -9,10 +9,13 @@ Settings (environment):
   FRONT_R REAR_R tyre radius (metres); default = the old wheel's half height
   WIDTH=0.30     tyre width (metres)
   SEG=128        segments round the wheel
-  SPOKE_W=0.04 SPOKE_W_RIM=0.02 SPOKE_T=0.036 SPOKE_T_RIM=0.02  spoke width and depth at the hub and at the rim
-  SPLIT=18 degrees each spoke of a pair turns out by the rim; CURVE=3 degrees of swirl; HUB_IN=0.075 dish depth
-  DISC_GAP=0.025 brake disc edge inside the rim; CAL_ANG=60 caliper position (degrees)
-  LIP_X=1.03 LIP_W=0.018  rim lip place (share of half width) and height
+  SPOKE_W=0.032 SPOKE_W_RIM=0.019 SPOKE_T=0.024 SPOKE_T_RIM=0.015  spoke width and depth at the hub and at the rim
+  BEVEL=0.35     share of each spoke's outer face cut off along both edges (0 = square section)
+  SPLIT=18 degrees each arm turns out by the rim; STEM=0.3 share of the spoke that is one stem before it forks;
+  CURVE=2 degrees of swirl; HUB_IN=0.075 dish depth; HUB_R=0.062 hub boss radius; NUT_R=0.024 centre nut radius
+  DISC_GAP=0.035 brake disc edge inside the rim; DISC_COL=0.34; CAL_ANG=125 caliper position (degrees, 90 = top,
+  above 90 = towards the nose); CAL_COL=0.42
+  LIP_X=1.03 LIP_W=0.009  rim lip place (share of half width) and height
 Materials named keep_* (lip, nut, disc) keep their own colour in kit/match/render_studio.py.
 """
 import math, os, sys
@@ -39,9 +42,9 @@ def mat(name, col, rough, metal=0.0):
 
 
 M = {"tyre": mat("wheel_tyre", (0.02, 0.02, 0.021), 0.75), "rim": mat("wheel_rim", (0.03, 0.03, 0.032), 0.35),
-     "lip": mat("keep_lip", (0.8, 0.8, 0.82), 0.15, 1.0), "nut": mat("keep_nut", (0.7, 0.7, 0.72), 0.25, 1.0),
-     "disc": mat("keep_disc", (0.72, 0.71, 0.69), 0.3, 1.0), "cal": mat("keep_caliper", (0.32, 0.32, 0.33), 0.35, 0.6),
-     "hub": mat("keep_hub", (0.04, 0.04, 0.045), 0.3, 0.5)}
+     "lip": mat("keep_lip", (0.8, 0.8, 0.82), 0.15, 1.0), "nut": mat("keep_nut", (0.55, 0.55, 0.57), 0.3, 1.0),
+     "disc": mat("keep_disc", (E("DISC_COL", 0.34),) * 3, 0.4, 0.6), "cal": mat("keep_caliper", (E("CAL_COL", 0.42),) * 3, 0.45, 0.0),
+     "hub": mat("keep_hub", (0.02, 0.02, 0.022), 0.35, 0.5)}
 ORDER = list(M)
 
 
@@ -80,45 +83,52 @@ def build(R, W):
     revolve(bm, [(-o * 0.9, RIM - 0.004), (o * 0.86, RIM - 0.004)], ORDER.index("rim"))
     # polished lip: a flat ring just outside the tyre bead, facing out
     lx = o * E("LIP_X", 1.03)
-    lip = [(lx - 0.012, RIM - 0.006), (lx, RIM - 0.004), (lx + 0.002, RIM + 0.006), (lx, RIM + E("LIP_W", 0.018)),
-           (lx - 0.01, RIM + E("LIP_W", 0.018) + 0.004)]
+    lip = [(lx - 0.012, RIM - 0.006), (lx, RIM - 0.004), (lx + 0.002, RIM + 0.006), (lx, RIM + E("LIP_W", 0.009)),
+           (lx - 0.01, RIM + E("LIP_W", 0.009) + 0.004)]
     revolve(bm, lip, ORDER.index("lip"))
     # hub and spokes: dished, the hub sits HUB_IN in from the outer face
     hub_x = lx - E("HUB_IN", 0.075)
-    revolve(bm, [(hub_x - 0.02, 0.0), (hub_x + 0.008, 0.0), (hub_x + 0.012, 0.045), (hub_x + 0.004, 0.068),
-                 (hub_x - 0.025, 0.07)], ORDER.index("rim"), 60)
-    SPLIT = math.radians(E("SPLIT", 18)); CURVE = math.radians(E("CURVE", 3)); N = 14
-    w0, w1 = E("SPOKE_W", 0.04), E("SPOKE_W_RIM", 0.02)      # width at the hub, at the rim
-    d0, d1 = E("SPOKE_T", 0.036), E("SPOKE_T_RIM", 0.02)       # depth at the hub, at the rim
-    r0, r1 = 0.058, RIM - 0.004
+    HR = E("HUB_R", 0.062)                               # hub boss radius
+    revolve(bm, [(hub_x - 0.02, 0.0), (hub_x + 0.008, 0.0), (hub_x + 0.012, HR * 0.65), (hub_x + 0.004, HR * 0.97),
+                 (hub_x - 0.025, HR)], ORDER.index("rim"), 60)
+    SPLIT = math.radians(E("SPLIT", 18)); CURVE = math.radians(E("CURVE", 2)); N = 18
+    TS = E("STEM", 0.3)                                # share of the spoke length that is one stem before it forks
+    w0, w1 = E("SPOKE_W", 0.032), E("SPOKE_W_RIM", 0.019)      # width at the hub, at the rim
+    d0, d1 = E("SPOKE_T", 0.024), E("SPOKE_T_RIM", 0.015)       # depth at the hub, at the rim
+    r0, r1 = HR * 0.83, RIM - 0.004
+    bv = E("BEVEL", 0.35)                               # share of the outer face cut off at each edge (crisp highlight lines)
+    SECT = ((-1, -1), (1, -1), (1, 1 - 2 * bv), (1 - bv, 1), (-1 + bv, 1), (-1, 1 - 2 * bv)) if bv > 0 else ((-1, -1), (1, -1), (1, 1), (-1, 1))
     x0, x1 = hub_x + 0.008, lx - 0.006
-    for k in range(5):                                  # five Y pairs: joined at the hub, curving apart toward the rim
+    for k in range(5):                                  # five Y spokes: one stem from the hub, forking into two arms
         a0 = 2 * math.pi * k / 5
         for s_ in (-1, 1):
             rings = []
             for i in range(N + 1):
                 t = i / N
                 r = r0 + (r1 - r0) * t
-                ang = a0 + s_ * (0.02 + SPLIT * math.sin(min(1.0, t * 1.15) * math.pi / 2))   # arms bow apart + CURVE * math.sin(math.pi * t)   # pair split + swirl
+                f = 0.0 if t <= TS else (t - TS) / (1 - TS)
+                f = f * f * (3 - 2 * f)                       # arms leave the stem smoothly
+                ang = a0 + s_ * SPLIT * f + CURVE * math.sin(math.pi * t)
                 x = x0 + (x1 - x0) * (1 - (1 - t) ** 2)                                    # dish: steep near the hub
                 c = Vector((x, r * math.cos(ang), r * math.sin(ang)))
-                tang = Vector((-math.sin(ang), math.cos(ang), 0)).normalized()   # across the spoke (in the wheel plane)
                 tang = Vector((0, -math.sin(ang), math.cos(ang)))
                 ax = Vector((1, 0, 0))
-                w = w0 + (w1 - w0) * t; d = d0 + (d1 - d0) * t
-                rings.append([bm.verts.new(c + tang * sw * w / 2 + ax * sd * d / 2) for sw, sd in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+                w = w0 + (w1 - w0) * f if t > TS else w0 - (w0 - w1) * 0.3 * t / TS
+                d = d0 + (d1 - d0) * t
+                rings.append([bm.verts.new(c + tang * sw * w / 2 + ax * sd * d / 2) for sw, sd in SECT])
             for i in range(N):
-                for j in range(4):
-                    f = bm.faces.new((rings[i][j], rings[i][(j + 1) % 4], rings[i + 1][(j + 1) % 4], rings[i + 1][j]))
+                for j in range(len(SECT)):
+                    f = bm.faces.new((rings[i][j], rings[i][(j + 1) % len(SECT)], rings[i + 1][(j + 1) % len(SECT)], rings[i + 1][j]))
                     f.material_index = ORDER.index("rim"); f.smooth = False
     # centre-lock nut: dark hub ring and a silver nut with a domed cap
-    revolve(bm, [(hub_x + 0.01, 0.06), (hub_x + 0.03, 0.058), (hub_x + 0.032, 0.042)], ORDER.index("hub"), 48)
-    revolve(bm, [(hub_x + 0.01, 0.042), (hub_x + 0.045, 0.040), (hub_x + 0.06, 0.03), (hub_x + 0.068, 0.012),
-                 (hub_x + 0.07, 0.0)], ORDER.index("nut"), 12)
+    NR = E("NUT_R", 0.024)                              # centre nut radius
+    revolve(bm, [(hub_x + 0.01, HR * 0.8), (hub_x + 0.022, HR * 0.78), (hub_x + 0.024, NR * 1.25)], ORDER.index("hub"), 48)
+    revolve(bm, [(hub_x + 0.01, NR * 1.25), (hub_x + 0.03, NR), (hub_x + 0.045, NR * 0.8), (hub_x + 0.056, NR * 0.4),
+                 (hub_x + 0.059, 0.0)], ORDER.index("nut"), 32)
     # brake disc (large, silver) and caliper at the top rear, both seen through the spokes
-    dr = RIM - E("DISC_GAP", 0.025)
+    dr = RIM - E("DISC_GAP", 0.035)
     revolve(bm, [(hub_x - 0.06, 0.09), (hub_x - 0.06, dr), (hub_x - 0.092, dr), (hub_x - 0.092, 0.09)], ORDER.index("disc"), 96)
-    cal_a = math.radians(E("CAL_ANG", 60))
+    cal_a = math.radians(E("CAL_ANG", 125))
     cy, cz = (dr - 0.03) * math.cos(cal_a), (dr - 0.03) * math.sin(cal_a)
     m4 = (Matrix.Translation((hub_x - 0.04, cy, cz)) @ Matrix.Rotation(cal_a - math.pi / 2, 4, "X")
           @ Matrix.Diagonal(Vector((0.06, 0.20, 0.07, 1))))

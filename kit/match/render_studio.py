@@ -10,15 +10,30 @@ Settings (environment):
   WIDTH=2048 HEIGHT=1152 SAMPLES=128
   HDRI=<path.hdr> or plain  ENV=0.6 (its strength)  TOP=900 (big soft overhead light, W)  KEY=250 (soft front key, W)
   EXPOSURE=-0.5  CLEARCOAT=0.6 (extra gloss over painted body parts; 0 = as baked)
+  VIEW=AgX or Standard (plain colour response; use with HDRI from kit/match/env_from_photo.py)
   NORMAL_K=1 (strength of the baked bump detail)  DARK=1 (multiply the baked colour)  FLAT=<0-1> (plain colour instead of the baked one)
+  SPLIT_MASK=<mask png> with FLAT: two finishes seen through the camera. White in the mask = body paint (FLAT,
+                BASE_R, clear coat); black = matte trim (TRIM=0.02 colour, TRIM_R=0.6 roughness, TRIM_SPEC=0.15 mirror strength): plastics, rubber
+  CAR_MASK=1    also write <out>_car.png: the car without its floor shadow, so kit/match/pair.py can tell the two apart
+  LINE_MASK=<mask png> with SPLIT_MASK: panel lines (door gaps, shut lines) drawn dark onto the paint where the
+                mask is white; LINE_K=0.9 how dark
+  TONE=lo,hi[,black,white]  stretch the baked colour: lo and darker become black (0.02), hi and brighter become
+                white (0.85). For generated textures whose glass and black plastics came out grey
   PROJECT=<photo> PMASK=<mask png>  the photo seen through the camera, laid on where the mask is white
+  WHEEL_FLAT WHEEL_R WHEEL_M WHEEL_SPEC  rim colour, roughness, metalness and mirror strength (0.5; lower = blacker)
+  TYRE_R TYRE_SPEC  the tyres' own roughness (0.75) and mirror strength (default = WHEEL_SPEC)
+  BACKDROP=<strength> BACKDROP_D=7 BACKDROP_ONLY=<name prefix>  bright back wall seen only in reflections,
+                optionally lighting only some objects
+  BACKDROP_SPOT=left,height,width,tall[,floor]  the wall is lit as a soft patch instead of evenly: its centre is
+                <left> m to the camera's left of the car and <height> m up; it fades over <width> and <tall> m
+                (measure these from the photo's empty background); <floor> = brightness far from the patch (0.05)
   EMASK=<mask png>  where white, show the photo's own pixels unlit (prints such as a windscreen banner)
   GLASS=<json> GMASK=<png> GLASS_TINT GLASS_OUT  glass panes from window outlines drawn on the photo
   LIGHTS=strips: narrow strip softboxes + black cards (TOP TOP_W TOP_L FRONT RIM WORLD CARD_D); BASE_R COAT_IOR CC_R paint
   LIGHTS=studio FRONT RIM  dark room with softboxes; SMOOTH_N (shade from a smoothed copy: made it worse on Tripo cars)
 """
 import json, math, os, sys
-import bpy
+import bpy, bmesh
 from mathutils import Matrix, Vector
 
 CAR, CAM, OUT = sys.argv[sys.argv.index("--") + 1:][:3]
@@ -39,6 +54,12 @@ pimg = bpy.data.images.load(PROJ) if PROJ else None
 mimg = bpy.data.images.load(PMASK) if PMASK else None
 if mimg:
     mimg.colorspace_settings.name = "Non-Color"
+smimg = bpy.data.images.load(os.environ["SPLIT_MASK"]) if os.environ.get("SPLIT_MASK") else None
+if smimg:
+    smimg.colorspace_settings.name = "Non-Color"
+lmimg = bpy.data.images.load(os.environ["LINE_MASK"]) if os.environ.get("LINE_MASK") else None
+if lmimg:
+    lmimg.colorspace_settings.name = "Non-Color"
 emimg = bpy.data.images.load(os.environ["EMASK"]) if os.environ.get("EMASK") else None
 if emimg:
     emimg.colorspace_settings.name = "Non-Color"
@@ -72,6 +93,11 @@ for o in meshes:
         d = DARK if not wheel else 1.0
         mul.inputs[7].default_value = (d, d, d, 1)
         out = mul.outputs[2]
+        if os.environ.get("TONE") and not wheel:       # stretch the baked colour: "lo,hi[,black,white]"
+            tn = [float(v) for v in os.environ["TONE"].split(",")] + [0.02, 0.85]
+            cv = nt.nodes.new("ShaderNodeRGBCurve"); cv.mapping.extend = "HORIZONTAL"; cm = cv.mapping.curves[3]
+            cm.points[0].location = (tn[0], tn[2]); cm.points[1].location = (tn[1], tn[3]); cv.mapping.update()
+            nt.links.new(out, cv.inputs["Color"]); out = cv.outputs["Color"]
         if FLAT is not None:                # one plain colour under the projected livery
             fv = E("WHEEL_FLAT", FLAT) if wheel else FLAT
             if m.name.startswith("wheel_tyre"):
@@ -81,12 +107,43 @@ for o in meshes:
             for k in ("Roughness", "Metallic"):
                 for l in list(b.inputs[k].links):
                     nt.links.remove(l)
-            b.inputs["Metallic"].default_value = 0.0
+            b.inputs["Metallic"].default_value = E("WHEEL_M", 0.0) if wheel and not m.name.startswith("wheel_tyre") else 0.0
             b.inputs["Roughness"].default_value = E("WHEEL_R", 0.6) if wheel else E("BASE_R", 0.32)
             if m.name.startswith("wheel_tyre"):
-                b.inputs["Roughness"].default_value = 0.75
+                b.inputs["Roughness"].default_value = E("TYRE_R", 0.75)
+            if wheel and "Specular IOR Level" in b.inputs:      # how strongly rubber and rims mirror the room
+                ws = E("WHEEL_SPEC", 0.5)
+                b.inputs["Specular IOR Level"].default_value = E("TYRE_SPEC", ws) if m.name.startswith("wheel_tyre") else ws
             if not wheel and "Coat IOR" in b.inputs:
                 b.inputs["Coat IOR"].default_value = E("COAT_IOR", 1.5)
+            if smimg and not wheel:             # two finishes: body paint where the mask is white, matte trim elsewhere
+                tcs = nt.nodes.new("ShaderNodeTexCoord")
+                ts = nt.nodes.new("ShaderNodeTexImage"); ts.image = smimg; ts.extension = "EXTEND"
+                nt.links.new(tcs.outputs["Window"], ts.inputs["Vector"])
+                tv = E("TRIM", 0.02)
+                mc = nt.nodes.new("ShaderNodeMix"); mc.data_type = "RGBA"
+                nt.links.new(ts.outputs["Color"], mc.inputs["Factor"])
+                mc.inputs[6].default_value = (tv, tv, tv, 1); nt.links.new(out, mc.inputs[7]); out = mc.outputs[2]
+                if lmimg:                       # panel lines seen in the photo, drawn dark onto the paint
+                    tl = nt.nodes.new("ShaderNodeTexImage"); tl.image = lmimg; tl.extension = "EXTEND"
+                    nt.links.new(tcs.outputs["Window"], tl.inputs["Vector"])
+                    lk = nt.nodes.new("ShaderNodeMath"); lk.operation = "MULTIPLY"; lk.inputs[1].default_value = E("LINE_K", 0.9)
+                    nt.links.new(tl.outputs["Color"], lk.inputs[0])
+                    ml = nt.nodes.new("ShaderNodeMix"); ml.data_type = "RGBA"
+                    nt.links.new(lk.outputs[0], ml.inputs["Factor"])
+                    nt.links.new(out, ml.inputs[6]); ml.inputs[7].default_value = (0.04, 0.04, 0.045, 1); out = ml.outputs[2]
+                mrg = nt.nodes.new("ShaderNodeMix"); mrg.data_type = "FLOAT"
+                nt.links.new(ts.outputs["Color"], mrg.inputs[0])
+                mrg.inputs[2].default_value = E("TRIM_R", 0.6); mrg.inputs[3].default_value = E("BASE_R", 0.32)
+                nt.links.new(mrg.outputs[0], b.inputs["Roughness"])
+                if "Specular IOR Level" in b.inputs:     # matte trim mirrors the room far less than paint does
+                    msp = nt.nodes.new("ShaderNodeMix"); msp.data_type = "FLOAT"
+                    nt.links.new(ts.outputs["Color"], msp.inputs[0])
+                    msp.inputs[2].default_value = E("TRIM_SPEC", 0.15); msp.inputs[3].default_value = 0.5
+                    nt.links.new(msp.outputs[0], b.inputs["Specular IOR Level"])
+                if "Coat Weight" in b.inputs:
+                    cw = nt.nodes.new("ShaderNodeMath"); cw.operation = "MULTIPLY"; cw.inputs[1].default_value = CC
+                    nt.links.new(ts.outputs["Color"], cw.inputs[0]); nt.links.new(cw.outputs[0], b.inputs["Coat Weight"])
         if pimg:
             tc = nt.nodes.new("ShaderNodeTexCoord")
             ti = nt.nodes.new("ShaderNodeTexImage"); ti.image = pimg; ti.extension = "CLIP"
@@ -261,10 +318,45 @@ if os.environ.get("LIGHTS") == "strips":      # dark room, narrow strip softboxe
     side = to_cam3.cross(Vector((0, 0, 1))).normalized()          # camera-left
     t = area("top", (C.x, C.y, C.z + 4.0), (E("TOP_W", 1.2), E("TOP_L", 6.0)), E("TOP", 500))
     t.rotation_euler = (0, 0, 0)                                  # straight down, long side along the car
-    t.location += to_cam3 * E("TOP_TOWARD", 0.6)
+    t.location += to_cam3 * E("TOP_TOWARD", 0.6); t.location.y += E("TOP_Y", 0)      # TOP_Y: slide it along the car (metres)
     area("front_box", C + to_cam3 * (L * E("FRONT_DIST", 1.1)) + side * E("FRONT_SIDE", 2.5) + Vector((0, 0, E("FRONT_Z", 1.2))),
          (E("FRONT_W", 2.5), E("FRONT_H", 0.8)), E("FRONT", 60))
-    area("rim_strip", C - to_cam3 * (L * 0.7) + Vector((0, 0, 1.0)), (L * 0.9, 0.4), E("RIM", 280))
+    area("rim_strip", C - to_cam3 * (L * 0.7) + Vector((0, 0, E("RIM_Z", 1.0))), (E("RIM_W", L * 0.9), E("RIM_H", 0.4)), E("RIM", 280))
+    if E("SIDE", 0) > 0:                       # big low soft box on the camera's side of the car, parallel to the flank
+        flank = Vector((1 if cam.location.x > C.x else -1, 0, 0))
+        sb = area("side_box", C + flank * E("SIDE_D", 4.5) + Vector((0, E("SIDE_Y", 0), E("SIDE_Z", 1.3) - C.z)),
+                  (E("SIDE_W", 6.0), E("SIDE_H", 2.2)), E("SIDE", 140))
+        sb.rotation_euler = (-flank).to_track_quat("-Z", "Z").to_euler()
+        sb.rotation_euler.rotate_axis("X", math.radians(-E("SIDE_TILT", 10)) * (1 if flank.x > 0 else -1))
+    if os.environ.get("SOFT") == "1":          # soft boxes with feathered edges: emissive planes instead of hard-edged lamps
+        bpy.context.view_layer.update()
+        for o in [o for o in sc.objects if o.type == "LIGHT" and o.data.type == "AREA" and o.data.energy > 0]:
+            w, h = o.data.size, o.data.size_y; mw_ = o.matrix_world.copy(); nm, pw = o.name, o.data.energy
+            bpy.data.objects.remove(o, do_unlink=True)
+            me_ = bpy.data.meshes.new(nm)
+            me_.from_pydata([(-w / 2, -h / 2, 0), (w / 2, -h / 2, 0), (w / 2, h / 2, 0), (-w / 2, h / 2, 0)], [], [(0, 1, 2, 3)])
+            uv = me_.uv_layers.new(); [setattr(uv.data[i], "uv", c_) for i, c_ in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)))]
+            ob_ = bpy.data.objects.new(nm, me_); sc.collection.objects.link(ob_); ob_.matrix_world = mw_
+            bm2 = bmesh.new(); bm2.from_mesh(me_); bmesh.ops.reverse_faces(bm2, faces=bm2.faces); bm2.to_mesh(me_); bm2.free()
+            mt = bpy.data.materials.new(nm + "_soft"); mt.use_nodes = True; nn = mt.node_tree.nodes; ln = mt.node_tree.links
+            nn.remove(nn["Principled BSDF"]); em = nn.new("ShaderNodeEmission")
+            tc_ = nn.new("ShaderNodeTexCoord"); sp = nn.new("ShaderNodeSeparateXYZ"); ln.new(tc_.outputs["UV"], sp.inputs["Vector"])
+            fe = E("FEATHER", 0.25); prod = None
+            for ax in ("X", "Y"):
+                a_ = nn.new("ShaderNodeMapRange"); a_.interpolation_type = "SMOOTHSTEP"; a_.inputs["From Max"].default_value = fe
+                b_ = nn.new("ShaderNodeMapRange"); b_.interpolation_type = "SMOOTHSTEP"
+                b_.inputs["From Min"].default_value = 1.0; b_.inputs["From Max"].default_value = 1.0 - fe
+                ln.new(sp.outputs[ax], a_.inputs["Value"]); ln.new(sp.outputs[ax], b_.inputs["Value"])
+                mu = nn.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; ln.new(a_.outputs[0], mu.inputs[0]); ln.new(b_.outputs[0], mu.inputs[1])
+                if prod is None:
+                    prod = mu
+                else:
+                    m2 = nn.new("ShaderNodeMath"); m2.operation = "MULTIPLY"; ln.new(prod.outputs[0], m2.inputs[0]); ln.new(mu.outputs[0], m2.inputs[1]); prod = m2
+            k = nn.new("ShaderNodeMath"); k.operation = "MULTIPLY"
+            k.inputs[1].default_value = pw / (w * h * math.pi) / (1 - fe) ** 2      # about the lamp's power, spread with the feather
+            ln.new(prod.outputs[0], k.inputs[0]); ln.new(k.outputs[0], em.inputs["Strength"])
+            ln.new(em.outputs["Emission"], nn["Material Output"].inputs["Surface"])
+            me_.materials.append(mt); ob_.visible_camera = False; ob_.visible_shadow = False
 
     def card(name, loc, size, normal):
         me = bpy.data.meshes.new(name); w, h = size
@@ -287,7 +379,31 @@ if os.environ.get("LIGHTS") == "strips":      # dark room, narrow strip softboxe
         bm_ = bpy.data.materials.new("backdrop"); bm_.use_nodes = True; bn = bm_.node_tree.nodes
         em_ = bn.new("ShaderNodeEmission"); em_.inputs["Strength"].default_value = E("BACKDROP", 1.0)
         bm_.node_tree.links.new(em_.outputs["Emission"], bn["Material Output"].inputs["Surface"])
+        if os.environ.get("BACKDROP_SPOT"):        # a lit patch on the wall, fading out: "left,height,width,tall[,floor]" (metres)
+            sp_ = [float(v) for v in os.environ["BACKDROP_SPOT"].split(",")]
+            cx_, cz_, sx_, sz_ = sp_[:4]; amb_ = sp_[4] if len(sp_) > 4 else 0.05
+            bl_ = bm_.node_tree.links; geo_ = bn.new("ShaderNodeNewGeometry")
+            def axis_(vec, centre, sigma):
+                d_ = bn.new("ShaderNodeVectorMath"); d_.operation = "DOT_PRODUCT"; d_.inputs[1].default_value = vec
+                bl_.new(geo_.outputs["Position"], d_.inputs[0])
+                a_ = bn.new("ShaderNodeMath"); a_.operation = "SUBTRACT"; a_.inputs[1].default_value = centre; bl_.new(d_.outputs["Value"], a_.inputs[0])
+                q_ = bn.new("ShaderNodeMath"); q_.operation = "POWER"; q_.inputs[1].default_value = 2.0; bl_.new(a_.outputs[0], q_.inputs[0])
+                r_ = bn.new("ShaderNodeMath"); r_.operation = "DIVIDE"; r_.inputs[1].default_value = 2 * sigma * sigma; bl_.new(q_.outputs[0], r_.inputs[0])
+                return r_
+            ax_ = axis_(tuple(side), float(Vector(C).dot(side)) + cx_, sx_); az_ = axis_((0, 0, 1), lo.z + cz_, sz_)
+            su_ = bn.new("ShaderNodeMath"); su_.operation = "ADD"; bl_.new(ax_.outputs[0], su_.inputs[0]); bl_.new(az_.outputs[0], su_.inputs[1])
+            ng_ = bn.new("ShaderNodeMath"); ng_.operation = "MULTIPLY"; ng_.inputs[1].default_value = -1.0; bl_.new(su_.outputs[0], ng_.inputs[0])
+            ex_ = bn.new("ShaderNodeMath"); ex_.operation = "EXPONENT"; bl_.new(ng_.outputs[0], ex_.inputs[0])
+            mr_ = bn.new("ShaderNodeMapRange"); mr_.inputs["To Min"].default_value = amb_ * E("BACKDROP", 1.0)
+            mr_.inputs["To Max"].default_value = E("BACKDROP", 1.0); bl_.new(ex_.outputs[0], mr_.inputs["Value"])
+            bl_.new(mr_.outputs["Result"], em_.inputs["Strength"])
         bw.materials.append(bm_); bo.visible_camera = False; bo.visible_shadow = False
+        if os.environ.get("BACKDROP_ONLY"):        # light only objects whose name starts with this (e.g. a rebuilt sill)
+            bpy.context.view_layer.update()
+            rc = bpy.data.collections.new("backdrop_recv"); bo.light_linking.receiver_collection = rc
+            for o_ in sc.objects:
+                if o_.type == "MESH" and o_.name.startswith(os.environ["BACKDROP_ONLY"]):
+                    rc.objects.link(o_)
     if os.environ.get("CARDS", "1") == "1": card("card_front", C + fwd * (L * 0.5 + 2.5) + Vector((0, 0, 0.5)), (4.0, 1.2), -fwd)
 
 if os.environ.get("LIGHTS") == "studio":      # dark room, big softboxes that show in the paint
@@ -299,7 +415,7 @@ if os.environ.get("LIGHTS") == "studio":      # dark room, big softboxes that sh
 
 if "glass" in bpy.data.collections and os.environ.get("GLASS_NO_TOP", "1") == "1":   # keep the big softboxes out of the glass
     for o in sc.objects:
-        if o.type == "LIGHT" and o.name in ("top", "front_box"):
+        if o.type in ("LIGHT", "MESH") and o.name in ("top", "front_box"):
             o.light_linking.receiver_collection = bpy.data.collections.new(o.name + "_recv")
             rc = o.light_linking.receiver_collection
             rc.children.link(bpy.data.collections["glass"])
@@ -311,7 +427,10 @@ if "glass" in bpy.data.collections and os.environ.get("GLASS_NO_TOP", "1") == "1
 sc.render.engine = "CYCLES"; sc.cycles.device = "CPU"; sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = True
 sc.render.film_transparent = True
 sc.render.resolution_x, sc.render.resolution_y = W, H
-sc.view_settings.view_transform = "AgX"; sc.view_settings.look = "AgX - Medium High Contrast"
+if os.environ.get("VIEW", "AgX") == "Standard":   # plain response: use with a light map rebuilt by env_from_photo.py
+    sc.view_settings.view_transform = "Standard"; sc.view_settings.look = "None"
+else:
+    sc.view_settings.view_transform = "AgX"; sc.view_settings.look = "AgX - Medium High Contrast"
 sc.view_settings.exposure = E("EXPOSURE", -0.5)
 sc.render.image_settings.color_mode = "RGBA"
 sc.render.filepath = OUT
@@ -320,3 +439,8 @@ if os.environ.get("SAVE_BLEND"):                 # save the scene to open in Ble
     print("SAVED", os.environ["SAVE_BLEND"], flush=True); sys.exit(0)
 bpy.ops.render.render(write_still=True)
 print("WROTE", OUT, flush=True)
+if os.environ.get("CAR_MASK") == "1":            # the car alone, without its floor shadow: <out>_car.png (its alpha = the car)
+    fo.hide_render = True; sc.cycles.samples = 8
+    sc.render.filepath = OUT[:-4] + "_car.png"
+    bpy.ops.render.render(write_still=True)
+    print("WROTE", sc.render.filepath, flush=True)

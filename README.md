@@ -65,6 +65,10 @@ The Tripo steps go through Tripo's MCP server, `https://msapi.tripo3d.ai/mcp`. Y
 | `kit/paint/` | Cleans blotchy baked paint into flat colours, and adds your own sponsor names and race number as decals |
 | `kit/match/` | Finds the camera that took your photo, renders your car from it, and scores how close it is |
 | `kit/threejs/game-car.js` | Drop-in loader for three.js: rolls the wheels from your physics speed and steers the front pair |
+| `kit/rig/car_parts.py` | Blender. For a car generated as ONE fused mesh: keeps the generator's own colours, cuts its own wheels out as four parts with true round treads, and thins body and wheels to a game's triangle count |
+| `kit/paint/glass_panes.py` | Blender. Turns painted-on windows into see-through glass panes with a seal, found from the car's own colours and shape and cut cleanly into the mesh |
+| `kit/rig/rig_car.py` + `kit/threejs/rigged-car.js` | Solid axles, coil springs and dampers built by code, an optional cabin behind the glass, and the three.js code that moves them from your physics |
+| `drive/` | A driveable test page (three.js + Rapier): suspension, steering, bumps, and checks that run in node |
 | `viewer/index.html` | Drop a car file in to check it: right way round, on the ground, pivots centred, triangle count; sliders for speed and steering |
 | `scripts/guard.sh` | Stops a Blender job that uses too much memory (macOS) |
 | `scripts/glb_webp.py` | Shrinks the pictures inside a glb to WebP |

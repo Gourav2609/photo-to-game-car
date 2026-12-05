@@ -1,0 +1,4 @@
+node_modules
+.vite-cache
+public/car
+dist
